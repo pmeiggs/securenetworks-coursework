@@ -75,6 +75,7 @@
 #include <sys/socket.h>
 #include <openssl/ssl.h>
 #include <openssl/err.h>
+#include <ctype.h>
  
 #define P 5
 #define R 3
@@ -237,6 +238,12 @@ int safetyAlgorithm(int safeSequence[P])
 int requestResources(int pid, int request[R])
 {
     /* TODO 4: Write your code here */
+    if (!validateState()) {
+        fprintf(stderr,"\nSystem state is invalid, cannot request resources\n");//check if the system state is valid before processing the request
+
+        return 0;
+    }
+
     int sequence[P];
  
     calculateNeed();
@@ -311,6 +318,12 @@ int releaseResources(int pid, int release[R])
 {
     /* TODO 5: Write your code here */
     /* validate process ID */
+    if (!validateState())
+{
+    fprintf(stderr, "Cannot release resources: invalid system state\n"); //check if the system state is valid before processing the release
+    return 0;
+}
+
     if (pid < 0 || pid >= P)
         return 0;
     for (int h = 0; h < R; h++)
@@ -398,8 +411,11 @@ void localMenu(void)
         printf("6. Exit\n");
         printf("Enter choice: ");
  
-        if (scanf("%d", &choice) != 1)
-            break;
+        if (scanf("%d", &choice) != 1) {
+            fprintf(stderr, "Invalid input. Exiting menu.\n");//now sends error message to stderr if the input is invalid and exits the menu
+            // does that for every input that is not expected.
+            exit(EXIT_FAILURE);
+        }
  
         switch (choice)
         {
@@ -427,15 +443,21 @@ void localMenu(void)
  
             case 3:
                 printf("Enter Process ID: ");
-                if (scanf("%d", &pid) != 1)
-                    return;
- 
+
+                if (scanf("%d", &pid) != 1) {
+                    fprintf(stderr, "Invalid process ID input\n"); 
+                    exit(EXIT_FAILURE);
+                } 
+
                 printf("Enter request for %d resources: ", R);
  
-                for (int i = 0; i < R; i++)
-                    if (scanf("%d", &values[i]) != 1)
-                        return;
- 
+                for (int i = 0; i < R; i++){
+
+                    if (scanf("%d", &values[i]) != 1) {
+                        fprintf(stderr, "Invalid resource values input\n"); 
+                        exit(EXIT_FAILURE);
+                    }
+                }
                 if (requestResources(pid, values))
                     printf("REQUEST GRANTED\n");
                 else
@@ -445,15 +467,21 @@ void localMenu(void)
  
             case 4:
                 printf("Enter Process ID: ");
-                if (scanf("%d", &pid) != 1)
-                    return;
+
+                if (scanf("%d", &pid) != 1) {
+                    fprintf(stderr, "Invalid process ID input\n"); 
+                    exit(EXIT_FAILURE);
+                }
  
                 printf("Enter release for %d resources: ", R);
  
-                for (int i = 0; i < R; i++)
-                    if (scanf("%d", &values[i]) != 1)
-                        return;
- 
+                for (int i = 0; i < R; i++){
+
+                    if (scanf("%d", &values[i]) != 1) {
+                        fprintf(stderr, "Invalid resource values input\n"); 
+                        exit(EXIT_FAILURE);
+                    }
+                }
                 if (releaseResources(pid, values))
                     printf("RESOURCES RELEASED\n");
                 else
@@ -566,15 +594,41 @@ static int tlsWrite(SSL *ssl, const char *msg)
     return 1;
 }
  
-static int parseRequest(
-    const char *line, int *pid, int req[R])
+static int parseRequest(const char *line, int *pid, int req[R])//previoussly didnt handle numbers otuside of int safely, due to sscanf
+//now uses strtol to handle larger numbers and check for errors, parses with strol and checks the result
 {
-    char extra;
- 
-    return sscanf(line,
-        "REQUEST %d %d %d %d %c",
-        pid, &req[0], &req[1], &req[2],
-&extra) == 4;
+    if (strncmp(line, "REQUEST", 7) != 0 ||
+        !isspace((unsigned char)line[7]))
+        return 0;
+
+    const char *p = line + 7;
+    int *values[] = {pid, &req[0], &req[1], &req[2]};
+
+    for (int i = 0; i < 4; i++)
+    {
+        while (isspace((unsigned char)*p))
+            p++;
+
+        errno = 0;
+        char *end;
+        long value = strtol(p, &end, 10);
+
+        if (end == p || errno == ERANGE ||
+            value < INT_MIN || value > INT_MAX)
+            return 0;
+
+        *values[i] = (int)value;
+
+        if (i < 3 && !isspace((unsigned char)*end))
+            return 0;
+
+        p = end;
+    }
+
+    while (isspace((unsigned char)*p))
+        p++;
+
+    return *p == '\0';
 }
  
 static int createListener(const char *port)
@@ -849,8 +903,18 @@ static int runClient(
         goto cleanup;
  
     puts(line);
+
+    if (strncmp(line, "DECISION GRANTED;",//previously granted to any server response after reading a response line
+                sizeof("DECISION GRANTED;") - 1) != 0 && // now checks for expected decision granted response before making any exchanmge successful
+        strncmp(line, "DECISION DENIED;",
+                sizeof("DECISION DENIED;") - 1) != 0)
+    {
+        fprintf(stderr, "Unexpected server response\n");
+        goto cleanup;
+    }
+
     result = 0;
- 
+    
 cleanup:
     if (ssl)
     {

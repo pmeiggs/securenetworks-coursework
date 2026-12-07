@@ -152,7 +152,11 @@ def save_qr(text, filename):
  
 def read_qr(filename):
     """TODO 2.2  Read the text from a QR image."""
-    text, _, _ = cv2.QRCodeDetectorAruco().detectAndDecode(cv2.imread(filename))
+    image = cv2.imread(filename) #changed to make it give a cleaR error when the file is not loaded
+    if image is None:
+        raise FileNotFoundError(f"Could not read QR image: {filename}")
+
+    text, _, _ = cv2.QRCodeDetectorAruco().detectAndDecode(image)
     print(f"   [SCANNER]    {filename} read: {len(text)} characters")
     return text
  
