@@ -784,6 +784,8 @@ static int runServer(
  
     printf("TLS server listening on %s\n", port);
  
+    int serverStatus = 0;
+
     while (1)
     {
         int client = accept(server, NULL, NULL);
@@ -793,6 +795,8 @@ static int runServer(
             if (errno == EINTR)
                 continue;
  
+            perror("accept");
+            serverStatus = 1;
             break;
         }
  
@@ -801,7 +805,7 @@ static int runServer(
  
     close(server);
     SSL_CTX_free(ctx);
-    return 0;
+    return serverStatus;
 }
  
 static int runClient(
